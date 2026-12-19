@@ -14,6 +14,7 @@ from app.books import (
     get_book,
     list_books,
     search_books,
+    search_books_by_query,
     update_book,
 )
 from app.database import get_connection, initialize_database
@@ -78,6 +79,48 @@ def test_search_books_by_title_and_author(conn: sqlite3.Connection) -> None:
 def test_search_requires_a_term(conn: sqlite3.Connection) -> None:
     with pytest.raises(InvalidBookError, match="title or author"):
         search_books(conn)
+
+
+def test_search_by_query_matches_title(conn: sqlite3.Connection) -> None:
+    add_book(conn, "The Hobbit", "J.R.R. Tolkien", total_copies=1)
+    add_book(conn, "Dune", "Frank Herbert", total_copies=1)
+
+    matches = search_books_by_query(conn, "hobbit")
+    assert len(matches) == 1
+    assert matches[0]["title"] == "The Hobbit"
+
+
+def test_search_by_query_matches_author(conn: sqlite3.Connection) -> None:
+    add_book(conn, "The Hobbit", "J.R.R. Tolkien", total_copies=1)
+    add_book(conn, "Dune", "Frank Herbert", total_copies=1)
+
+    matches = search_books_by_query(conn, "herbert")
+    assert len(matches) == 1
+    assert matches[0]["author"] == "Frank Herbert"
+
+
+def test_search_by_query_is_case_insensitive(conn: sqlite3.Connection) -> None:
+    add_book(conn, "Clean Code", "Robert Martin", total_copies=1)
+
+    by_title = search_books_by_query(conn, "CLEAN")
+    by_author = search_books_by_query(conn, "martin")
+
+    assert len(by_title) == 1
+    assert by_title[0]["title"] == "Clean Code"
+    assert len(by_author) == 1
+    assert by_author[0]["author"] == "Robert Martin"
+
+
+def test_search_by_query_returns_no_results(conn: sqlite3.Connection) -> None:
+    add_book(conn, "Dune", "Frank Herbert", total_copies=1)
+
+    matches = search_books_by_query(conn, "unrelated-term")
+    assert matches == []
+
+
+def test_search_by_query_rejects_blank_query(conn: sqlite3.Connection) -> None:
+    with pytest.raises(InvalidBookError, match="query"):
+        search_books_by_query(conn, "   ")
 
 
 def test_get_book_not_found(conn: sqlite3.Connection) -> None:
