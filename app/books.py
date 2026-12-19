@@ -177,6 +177,42 @@ def search_books(
     return [_row_to_book(row) for row in rows]
 
 
+def search_books_by_query(
+    conn: sqlite3.Connection,
+    query: str,
+) -> list[dict[str, Any]]:
+    """Search books by title or author using a single query string.
+
+    Matching is case-insensitive and supports partial matches. A book is
+    returned when the query appears in its title or its author.
+
+    Args:
+        conn: Open database connection.
+        query: Search fragment to match against title or author.
+
+    Returns:
+        Matching books ordered by ID. An empty list if nothing matches.
+
+    Raises:
+        InvalidBookError: If ``query`` is missing or blank.
+    """
+    if not query or not str(query).strip():
+        raise InvalidBookError("A search query is required.")
+
+    pattern = f"%{query.strip()}%"
+    rows = conn.execute(
+        """
+        SELECT id, title, author, total_copies, available_copies
+        FROM books
+        WHERE LOWER(title) LIKE LOWER(?)
+           OR LOWER(author) LIKE LOWER(?)
+        ORDER BY id
+        """,
+        (pattern, pattern),
+    ).fetchall()
+    return [_row_to_book(row) for row in rows]
+
+
 def update_book(
     conn: sqlite3.Connection,
     book_id: int,
