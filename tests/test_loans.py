@@ -11,6 +11,7 @@ import pytest
 from app.books import BookNotFoundError, add_book, get_book
 from app.database import get_connection, initialize_database
 from app.loans import (
+    MEMBER_ACTIVE_LOAN_LIMIT,
     InvalidLoanError,
     LoanNotFoundError,
     borrow_book,
@@ -151,3 +152,48 @@ def test_loan_persistence_and_copy_integrity(db_path: Path) -> None:
         assert get_loan(reopened, loan_id)["status"] == "returned"
     finally:
         reopened.close()
+
+
+def _seed_books(conn: sqlite3.Connection, count: int) -> list[dict]:
+    return [
+        add_book(conn, f"Book {index}", "Author", total_copies=1)
+        for index in range(count)
+    ]
+
+
+def test_member_can_hold_up_to_the_loan_limit(conn: sqlite3.Connection) -> None:
+    member = register_member(conn, "Limit Reader", "limit@example.com")
+    books = _seed_books(conn, MEMBER_ACTIVE_LOAN_LIMIT)
+
+    for book in books:
+        borrow_book(conn, book["id"], member["id"])
+
+    assert len(list_loans(conn, status="active")) == MEMBER_ACTIVE_LOAN_LIMIT
+
+
+def test_borrow_beyond_the_loan_limit_is_rejected(conn: sqlite3.Connection) -> None:
+    member = register_member(conn, "Limit Reader", "limit@example.com")
+    books = _seed_books(conn, MEMBER_ACTIVE_LOAN_LIMIT + 1)
+
+    for book in books[:MEMBER_ACTIVE_LOAN_LIMIT]:
+        borrow_book(conn, book["id"], member["id"])
+
+    extra = books[MEMBER_ACTIVE_LOAN_LIMIT]
+    with pytest.raises(InvalidLoanError, match="limit"):
+        borrow_book(conn, extra["id"], member["id"])
+
+    assert get_book(conn, extra["id"])["available_copies"] == 1
+
+
+def test_returning_a_book_restores_borrowing_capacity(conn: sqlite3.Connection) -> None:
+    member = register_member(conn, "Limit Reader", "limit@example.com")
+    books = _seed_books(conn, MEMBER_ACTIVE_LOAN_LIMIT + 1)
+
+    loans = [
+        borrow_book(conn, book["id"], member["id"])["loan"]
+        for book in books[:MEMBER_ACTIVE_LOAN_LIMIT]
+    ]
+    return_book(conn, loans[0]["id"])
+
+    result = borrow_book(conn, books[MEMBER_ACTIVE_LOAN_LIMIT]["id"], member["id"])
+    assert result["loan"]["status"] == "active"
