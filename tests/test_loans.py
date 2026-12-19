@@ -16,6 +16,7 @@ from app.loans import (
     borrow_book,
     get_loan,
     list_loans,
+    list_overdue_loans,
     return_book,
 )
 from app.members import InactiveMemberError, MemberNotFoundError, register_member
@@ -151,3 +152,25 @@ def test_loan_persistence_and_copy_integrity(db_path: Path) -> None:
         assert get_loan(reopened, loan_id)["status"] == "returned"
     finally:
         reopened.close()
+
+
+def test_list_overdue_loans_excludes_returned_and_current(
+    conn: sqlite3.Connection,
+) -> None:
+    book, member = _seed_book_and_member(conn, copies=3)
+    start = date(2026, 1, 1)
+    overdue = borrow_book(
+        conn, book["id"], member["id"], loan_days=7, borrowed_on=start
+    )["loan"]
+    returned = borrow_book(
+        conn, book["id"], member["id"], loan_days=7, borrowed_on=start
+    )["loan"]
+    current = borrow_book(
+        conn, book["id"], member["id"], loan_days=30, borrowed_on=start
+    )["loan"]
+    return_book(conn, returned["id"])
+
+    result = list_overdue_loans(conn, as_of=date(2026, 1, 15))
+
+    assert [loan["id"] for loan in result] == [overdue["id"]]
+    assert current["id"] not in [loan["id"] for loan in result]

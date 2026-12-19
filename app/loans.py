@@ -108,6 +108,34 @@ def list_loans(
     return [_row_to_loan(row) for row in rows]
 
 
+def list_overdue_loans(
+    conn: sqlite3.Connection,
+    *,
+    as_of: date | None = None,
+) -> list[dict[str, Any]]:
+    """List active loans whose due date is before ``as_of``.
+
+    Args:
+        conn: Open database connection.
+        as_of: Reference date (defaults to today).
+
+    Returns:
+        Overdue active loans ordered by due date, then ID.
+    """
+    reference = (as_of or date.today()).isoformat()
+    rows = conn.execute(
+        """
+        SELECT id, book_id, member_id, borrowed_at, due_date,
+               returned_at, status
+        FROM loans
+        WHERE status = 'active' AND due_date < ?
+        ORDER BY due_date, id
+        """,
+        (reference,),
+    ).fetchall()
+    return [_row_to_loan(row) for row in rows]
+
+
 def borrow_book(
     conn: sqlite3.Connection,
     book_id: int,
@@ -255,6 +283,7 @@ __all__ = [
     "InvalidLoanError",
     "LoanError",
     "LoanNotFoundError",
+    "list_overdue_loans",
     "BookNotFoundError",
     "borrow_book",
     "get_loan",
