@@ -43,3 +43,19 @@ def return_notification(loan: dict[str, Any], book: dict[str, Any], member: dict
         f"returned '{book['title']}' by {book['author']}. "
         f"Loan id {loan['id']}; returned on {loan['returned_at']}."
     )
+
+
+def welcome_notification(member: dict[str, Any]) -> str:
+    """Generate a welcome message for a newly registered member.
+
+    Args:
+        member: Member record dictionary.
+
+    Returns:
+        A plain-text welcome message.
+    """
+    return (
+        f"Welcome to the library, {member['name']}! "
+        f"Your member id is {member['id']}. "
+        f"We will contact you at {member['email']}."
+    )

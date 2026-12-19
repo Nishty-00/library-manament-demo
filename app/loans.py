@@ -11,6 +11,7 @@ from app.members import get_member, validate_member_active
 from app.notifications import borrow_notification, return_notification
 
 DEFAULT_LOAN_DAYS = 14
+MEMBER_ACTIVE_LOAN_LIMIT = 3
 
 
 class LoanError(Exception):
@@ -36,6 +37,15 @@ def _row_to_loan(row: sqlite3.Row) -> dict[str, Any]:
         "returned_at": row["returned_at"],
         "status": row["status"],
     }
+
+
+def active_loan_count(conn: sqlite3.Connection, member_id: int) -> int:
+    """Return the number of loans the member has not yet returned."""
+    row = conn.execute(
+        "SELECT COUNT(*) FROM loans WHERE member_id = ? AND status = 'active'",
+        (member_id,),
+    ).fetchone()
+    return int(row[0])
 
 
 def get_loan(conn: sqlite3.Connection, loan_id: int) -> dict[str, Any]:
@@ -136,13 +146,21 @@ def borrow_book(
         BookNotFoundError: If the book does not exist.
         MemberNotFoundError: If the member does not exist.
         InactiveMemberError: If the member is inactive.
-        InvalidLoanError: If no copies are available or loan_days is invalid.
+        InvalidLoanError: If no copies are available, the member already
+            holds ``MEMBER_ACTIVE_LOAN_LIMIT`` active loans, or loan_days
+            is invalid.
     """
     if not isinstance(loan_days, int) or isinstance(loan_days, bool) or loan_days < 1:
         raise InvalidLoanError("loan_days must be a positive integer.")
 
     member = validate_member_active(conn, member_id)
     book = get_book(conn, book_id)
+
+    if active_loan_count(conn, member_id) >= MEMBER_ACTIVE_LOAN_LIMIT:
+        raise InvalidLoanError(
+            f"Member id {member_id} has reached the limit of "
+            f"{MEMBER_ACTIVE_LOAN_LIMIT} active loans."
+        )
 
     if book["available_copies"] < 1:
         raise InvalidLoanError(
